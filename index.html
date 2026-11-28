@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deal Risk Scorecard</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1a1d23; --muted: #5f6672; --line: #dde1e7;
+    --accent: #1f4e8c; --low: #1e8e4e; --med: #c98a00; --high: #c0392b; --bar-bg: #e9ecf1;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12151a; --card: #1b1f26; --text: #e7e9ee; --muted: #9aa3b0; --line: #2c323c;
+      --accent: #7aa7e6; --low: #3cc17a; --med: #e6b23c; --high: #ef6a5b; --bar-bg: #2a3039;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #12151a; --card: #1b1f26; --text: #e7e9ee; --muted: #9aa3b0; --line: #2c323c;
+    --accent: #7aa7e6; --low: #3cc17a; --med: #e6b23c; --high: #ef6a5b; --bar-bg: #2a3039;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .grid { display: grid; grid-template-columns: 1fr 320px; gap: 16px; align-items: start; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  label.deal { display: block; font-weight: 600; margin-bottom: 12px; }
+  input, select { font: inherit; color: var(--text); background: var(--card);
+                  border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 100%; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .04em;
+       color: var(--muted); font-weight: 600; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  td.name { font-weight: 500; }
+  td.name small { display: block; color: var(--muted); font-weight: 400; }
+  td.w { width: 76px; } td.s { width: 44px; text-align: center; font-weight: 600; }
+  .score { font-size: 56px; font-weight: 700; line-height: 1; }
+  .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; color: #fff;
+           font-weight: 600; margin-top: 8px; }
+  .low { background: var(--low); } .med { background: var(--med); } .high { background: var(--high); }
+  .contrib { margin-top: 16px; }
+  .row { display: grid; grid-template-columns: 1fr 44px; gap: 8px; font-size: 13px; margin: 8px 0 2px; }
+  .row span:last-child { text-align: right; color: var(--muted); }
+  .bar { height: 8px; background: var(--bar-bg); border-radius: 4px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .warn { color: var(--high); font-size: 13px; }
+  button { font: inherit; margin-top: 16px; width: 100%; padding: 8px; border-radius: 6px;
+           border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 12px; }
+  @media print {
+    body { background: #fff; color: #000; }
+    button { display: none; }
+    .grid { grid-template-columns: 1fr 260px; }
+    .card { border-color: #ccc; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Deal Risk Scorecard</h1>
+  <p class="sub">Score each factor from 1 (low risk) to 5 (high risk). Weights are normalized to 100%.</p>
+  <div class="grid">
+    <section class="card">
+      <label class="deal">Deal name <input id="deal" placeholder="e.g. Project Atlas"></label>
+      <table>
+        <thead><tr><th>Factor</th><th>Input</th><th>Weight %</th><th>Score</th></tr></thead>
+        <tbody id="factors"></tbody>
+      </table>
+    </section>
+    <aside class="card">
+      <div id="dealOut" style="color:var(--muted);font-size:13px"></div>
+      <div class="score" id="score">0</div>
+      <div><span class="badge low" id="band">Low</span></div>
+      <div class="warn" id="warn"></div>
+      <div class="contrib" id="contrib"></div>
+      <button id="print">Print / Save PDF</button>
+      <p class="note">Each bar shows a factor's risk level, and the number beside it is the points it adds to the score out of 100. Bands: under 34 Low, 34–66 Medium, 67 and up High.</p>
+    </aside>
+  </div>
+</main>
+<script>
+// ---- scoring logic (pure) ----
+// 1 + number of thresholds reached, e.g. leverage 4.5x with [3,4,5,6] -> 3
+const bucket = (x, edges) => 1 + edges.filter(e => x >= e).length;
+// weighted 0-100 score; factors = [{w, s}] with s in 1..5
+function riskScore(factors) {
+  const total = factors.reduce((a, f) => a + f.w, 0);
+  if (total <= 0) return 0;
+  return factors.reduce((a, f) => a + f.w * (f.s - 1) / 4, 0) / total * 100;
+}
+const band = s => s < 34 ? ['Low', 'low'] : s < 67 ? ['Medium', 'med'] : ['High', 'high'];
+
+function selfTest() {
+  console.assert(riskScore([{w: 20, s: 1}, {w: 80, s: 1}]) === 0, 'all 1s -> 0');
+  console.assert(riskScore([{w: 20, s: 5}, {w: 80, s: 5}]) === 100, 'all 5s -> 100');
+  console.assert(riskScore([{w: 50, s: 1}, {w: 50, s: 5}]) === 50, 'half -> 50');
+  console.assert(riskScore([{w: 0, s: 5}]) === 0, 'zero weight -> 0');
+  const lev = [3, 4, 5, 6];
+  console.assert(bucket(2.9, lev) === 1 && bucket(3, lev) === 2 && bucket(5.99, lev) === 4 && bucket(6, lev) === 5, 'leverage buckets');
+  const con = [10, 20, 30, 40];
+  console.assert(bucket(9.9, con) === 1 && bucket(10, con) === 2 && bucket(40, con) === 5, 'concentration buckets');
+  console.assert(band(33.9)[0] === 'Low' && band(34)[0] === 'Medium' && band(67)[0] === 'High', 'bands');
+}
+
+// ---- UI ----
+const SCALE = ['1 – Very low', '2 – Low', '3 – Moderate', '4 – High', '5 – Very high'];
+const FACTORS = [
+  {name: 'Leverage', hint: 'Total debt / EBITDA (x)', w: 20, num: 4.5, edges: [3, 4, 5, 6], step: 0.1},
+  {name: 'Customer concentration', hint: 'Top customer, % of revenue', w: 15, num: 15, edges: [10, 20, 30, 40], step: 1},
+  {name: 'Revenue growth / stability', hint: 'Volatile or declining = high', w: 15, sel: 3},
+  {name: 'Sector cyclicality', hint: 'Exposure to economic cycles', w: 15, sel: 3},
+  {name: 'Management team', hint: 'Unproven or thin = high', w: 15, sel: 3},
+  {name: 'Entry valuation', hint: 'EV/EBITDA vs sector peers', w: 10, sel: 3},
+  {name: 'Regulatory / legal', hint: 'Litigation, licensing, policy', w: 10, sel: 3},
+];
+
+const tbody = document.getElementById('factors');
+FACTORS.forEach((f, i) => {
+  const input = f.edges
+    ? `<input type="number" min="0" step="${f.step}" value="${f.num}" id="in${i}" aria-label="${f.name} value">`
+    : `<select id="in${i}" aria-label="${f.name} score">${SCALE.map((t, k) =>
+        `<option value="${k + 1}"${k + 1 === f.sel ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+  tbody.insertAdjacentHTML('beforeend', `<tr>
+    <td class="name">${f.name}<small>${f.hint}</small></td>
+    <td>${input}</td>
+    <td class="w"><input type="number" min="0" step="1" value="${f.w}" id="w${i}" aria-label="${f.name} weight"></td>
+    <td class="s" id="s${i}"></td></tr>`);
+});
+
+const $ = id => document.getElementById(id);
+function update() {
+  const rows = FACTORS.map((f, i) => {
+    const v = parseFloat($('in' + i).value) || 0;
+    const s = f.edges ? bucket(Math.max(0, v), f.edges) : v;
+    const w = Math.max(0, parseFloat($('w' + i).value) || 0);
+    $('s' + i).textContent = s;
+    return {name: f.name, w, s};
+  });
+  const total = rows.reduce((a, r) => a + r.w, 0);
+  const score = Math.round(riskScore(rows));
+  const [label, cls] = band(score);
+  $('score').textContent = score;
+  $('band').textContent = label + ' risk';
+  $('band').className = 'badge ' + cls;
+  $('warn').textContent = total > 0 ? '' : 'All weights are zero. Set at least one weight.';
+  $('dealOut').textContent = $('deal').value || 'Untitled deal';
+  $('contrib').innerHTML = rows.map(r => {
+    const pts = total ? r.w * (r.s - 1) / 4 / total * 100 : 0;
+    return `<div class="row"><span>${r.name}</span><span>${pts.toFixed(1)}</span></div>
+      <div class="bar"><i style="width:${(r.s - 1) / 4 * 100}%"></i></div>`;
+  }).join('');
+}
+
+document.addEventListener('input', update);
+$('print').addEventListener('click', () => window.print());
+selfTest();
+update();
+</script>
+</body>
+</html>
