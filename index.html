@@ -104,18 +104,21 @@ function selfTest() {
   console.assert(bucket(2.9, lev) === 1 && bucket(3, lev) === 2 && bucket(5.99, lev) === 4 && bucket(6, lev) === 5, 'leverage buckets');
   const con = [10, 20, 30, 40];
   console.assert(bucket(9.9, con) === 1 && bucket(10, con) === 2 && bucket(40, con) === 5, 'concentration buckets');
+  const cov = [1.5, 2, 3, 4];
+  console.assert(6 - bucket(1.4, cov) === 5 && 6 - bucket(2.5, cov) === 3 && 6 - bucket(4, cov) === 1, 'inverted coverage buckets');
   console.assert(band(33.9)[0] === 'Low' && band(34)[0] === 'Medium' && band(67)[0] === 'High', 'bands');
 }
 
 // ---- UI ----
 const SCALE = ['1 – Very low', '2 – Low', '3 – Moderate', '4 – High', '5 – Very high'];
 const FACTORS = [
-  {name: 'Leverage', hint: 'Total debt / EBITDA (x)', w: 20, num: 4.5, edges: [3, 4, 5, 6], step: 0.1},
+  {name: 'Leverage', hint: 'Total debt / EBITDA (x)', w: 15, num: 4.5, edges: [3, 4, 5, 6], step: 0.1},
+  {name: 'Interest coverage', hint: 'EBITDA / interest expense (x)', w: 10, num: 3, edges: [1.5, 2, 3, 4], step: 0.1, invert: true},
   {name: 'Customer concentration', hint: 'Top customer, % of revenue', w: 15, num: 15, edges: [10, 20, 30, 40], step: 1},
   {name: 'Revenue growth / stability', hint: 'Volatile or declining = high', w: 15, sel: 3},
   {name: 'Sector cyclicality', hint: 'Exposure to economic cycles', w: 15, sel: 3},
   {name: 'Management team', hint: 'Unproven or thin = high', w: 15, sel: 3},
-  {name: 'Entry valuation', hint: 'EV/EBITDA vs sector peers', w: 10, sel: 3},
+  {name: 'Entry valuation', hint: 'EV/EBITDA vs sector peers', w: 5, sel: 3},
   {name: 'Regulatory / legal', hint: 'Litigation, licensing, policy', w: 10, sel: 3},
 ];
 
@@ -136,7 +139,8 @@ const $ = id => document.getElementById(id);
 function update() {
   const rows = FACTORS.map((f, i) => {
     const v = parseFloat($('in' + i).value) || 0;
-    const s = f.edges ? bucket(Math.max(0, v), f.edges) : v;
+    const b = f.edges && bucket(Math.max(0, v), f.edges);
+    const s = f.edges ? (f.invert ? 6 - b : b) : v; // invert: lower value = riskier
     const w = Math.max(0, parseFloat($('w' + i).value) || 0);
     $('s' + i).textContent = s;
     return {name: f.name, w, s};
